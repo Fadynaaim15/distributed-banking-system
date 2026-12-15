@@ -1,0 +1,4 @@
+# Member 3 - banking app dependencies
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27,<1.0
+psycopg[binary,pool]>=3.1,<4.0

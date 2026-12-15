@@ -1,0 +1,438 @@
+{
+  "info": {
+    "name": "Distributed Banking System - Member 3 (banking app)",
+    "description": "One request per operation: open account, check balance, transfer, transfer history. Run them in order, top to bottom: each request stores the ids the next one needs. Set base_url if the app is not on http://127.0.0.1:8000.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "account_id",
+      "value": ""
+    },
+    {
+      "key": "second_account_id",
+      "value": ""
+    },
+    {
+      "key": "transfer_id",
+      "value": ""
+    },
+    {
+      "key": "transfer_key",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0 - Health check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "description": "Liveness plus a real database round trip."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('database reachable', () => pm.expect(pm.response.json().database).to.eql('reachable'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 - Open account (sender)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/accounts",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts"
+          ]
+        },
+        "description": "Open account. Saves account_id into the collection variables.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"owner_name\": \"Josam Tawadros\",\n  \"initial_balance\": \"1000.00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('account_id', b.account_id);",
+              "console.log('sender account_id =', b.account_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Open account (receiver)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/accounts",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts"
+          ]
+        },
+        "description": "Second account, no initial balance, so it uses the schema default of 0.00.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"owner_name\": \"Mona Adel\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('second_account_id', b.account_id);",
+              "pm.test('starts at 0.00', () => pm.expect(b.balance).to.eql('0.00'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Check balance",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/accounts/{{account_id}}/balance",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts",
+            "{{account_id}}",
+            "balance"
+          ]
+        },
+        "description": "Balance of the account opened in request 1."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('balance is a 2-decimal string', () => pm.expect(pm.response.json().balance).to.match(/^\\d+\\.\\d{2}$/));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 - Transfer 250.00",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/transfers",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "transfers"
+          ]
+        },
+        "description": "Moves 250.00 from the sender to the receiver in one transaction.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"from_account_id\": \"{{account_id}}\",\n  \"to_account_id\": \"{{second_account_id}}\",\n  \"amount\": \"250.00\",\n  \"idempotency_key\": \"{{transfer_key}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// a fresh UUID for every run, so this really is a new transfer",
+              "pm.collectionVariables.set('transfer_key', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('transfer_id', b.transfer_id);",
+              "pm.test('not a replay', () => pm.expect(b.replayed).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 - Transfer again, same idempotency key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/transfers",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "transfers"
+          ]
+        },
+        "description": "Same idempotency_key as request 4: the original transfer comes back and no money moves.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"from_account_id\": \"{{account_id}}\",\n  \"to_account_id\": \"{{second_account_id}}\",\n  \"amount\": \"250.00\",\n  \"idempotency_key\": \"{{transfer_key}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK, not 201', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('replayed', () => pm.expect(b.replayed).to.eql(true));",
+              "pm.test('same transfer_id, so no second transfer', () => pm.expect(b.transfer_id).to.eql(pm.collectionVariables.get('transfer_id')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 - Transfer history",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/accounts/{{account_id}}/transfers?limit=50&offset=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts",
+            "{{account_id}}",
+            "transfers"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "50"
+            },
+            {
+              "key": "offset",
+              "value": "0"
+            }
+          ]
+        },
+        "description": "Everything the account sent and received, newest first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('has at least one transfer', () => pm.expect(b.count).to.be.above(0));",
+              "pm.test('newest first', () => { const t = b.transfers; if (t.length > 1) { pm.expect(new Date(t[0].created_at) >= new Date(t[1].created_at)).to.eql(true); } });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 - Transfer history, second page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/accounts/{{account_id}}/transfers?limit=2&offset=2",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts",
+            "{{account_id}}",
+            "transfers"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "2"
+            },
+            {
+              "key": "offset",
+              "value": "2"
+            }
+          ]
+        },
+        "description": "Same endpoint with limit/offset, to show the pagination."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('page size respected', () => pm.expect(pm.response.json().count).to.be.at.most(2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 - Transfer over balance (expect 409)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/transfers",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "transfers"
+          ]
+        },
+        "description": "Insufficient funds. The transaction rolls back and nothing changes.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"from_account_id\": \"{{account_id}}\",\n  \"to_account_id\": \"{{second_account_id}}\",\n  \"amount\": \"999999.00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+              "pm.test('says what was available', () => pm.expect(pm.response.json()).to.have.property('available_balance'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9 - Unknown account (expect 404)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/accounts/00000000-0000-0000-0000-000000000000/balance",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "accounts",
+            "00000000-0000-0000-0000-000000000000",
+            "balance"
+          ]
+        },
+        "description": "Account that does not exist."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
