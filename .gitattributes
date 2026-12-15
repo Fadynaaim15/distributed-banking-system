@@ -1,0 +1,5 @@
+# Shell scripts and configs are used inside Linux containers -> keep LF
+*.sh   text eol=lf
+*.cfg  text eol=lf
+*.yml  text eol=lf
+*.sql  text eol=lf

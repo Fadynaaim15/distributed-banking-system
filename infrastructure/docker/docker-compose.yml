@@ -1,0 +1,109 @@
+# Distributed Banking System - local CockroachDB cluster
+#
+# 3 CockroachDB v23.1 nodes + HAProxy in front of them.
+# A one-shot "db-init" container initializes the cluster and loads
+# database/schema.sql and database/seed.sql into the "bank" database.
+#
+# Run from this folder:   docker compose up -d
+# See infrastructure/README.md for the full instructions.
+
+name: banking-cluster
+
+x-roach-node: &roach-node
+  image: cockroachdb/cockroach:v23.1.30
+  restart: unless-stopped
+  networks:
+    - roachnet
+
+services:
+  roach1:
+    <<: *roach-node
+    container_name: roach1
+    hostname: roach1
+    command: >
+      start --insecure
+      --advertise-addr=roach1:26257
+      --join=roach1:26257,roach2:26257,roach3:26257
+      --cache=256MiB --max-sql-memory=256MiB
+    ports:
+      - "26258:26257"   # direct SQL access to node 1 (debugging only)
+      - "8080:8080"     # DB Console of node 1
+    volumes:
+      - roach1-data:/cockroach/cockroach-data
+
+  roach2:
+    <<: *roach-node
+    container_name: roach2
+    hostname: roach2
+    command: >
+      start --insecure
+      --advertise-addr=roach2:26257
+      --join=roach1:26257,roach2:26257,roach3:26257
+      --cache=256MiB --max-sql-memory=256MiB
+    ports:
+      - "26259:26257"
+      - "8081:8080"
+    volumes:
+      - roach2-data:/cockroach/cockroach-data
+
+  roach3:
+    <<: *roach-node
+    container_name: roach3
+    hostname: roach3
+    command: >
+      start --insecure
+      --advertise-addr=roach3:26257
+      --join=roach1:26257,roach2:26257,roach3:26257
+      --cache=256MiB --max-sql-memory=256MiB
+    ports:
+      - "26260:26257"
+      - "8082:8080"
+    volumes:
+      - roach3-data:/cockroach/cockroach-data
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    container_name: haproxy
+    hostname: haproxy
+    restart: unless-stopped
+    depends_on:
+      - roach1
+      - roach2
+      - roach3
+    ports:
+      - "26257:26257"   # the app connects here
+      - "8404:8404"     # HAProxy stats page
+    volumes:
+      - ../haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - roachnet
+
+  # Runs once: "cockroach init" + load schema and sample data, then exits.
+  db-init:
+    image: cockroachdb/cockroach:v23.1.30
+    container_name: db-init
+    restart: "no"
+    depends_on:
+      - roach1
+      - roach2
+      - roach3
+      - haproxy
+    entrypoint: ["/bin/bash", "/scripts/init-cluster.sh"]
+    environment:
+      INIT_HOST: roach1:26257
+      SQL_HOST: haproxy:26257
+      DB_NAME: bank
+    volumes:
+      - ./init-cluster.sh:/scripts/init-cluster.sh:ro
+      - ../../database:/sql:ro
+    networks:
+      - roachnet
+
+networks:
+  roachnet:
+    name: roachnet
+
+volumes:
+  roach1-data:
+  roach2-data:
+  roach3-data:
