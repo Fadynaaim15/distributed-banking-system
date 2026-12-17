@@ -6,6 +6,10 @@ Four operations, as the assignment asks:
     POST /transfers                             transfer
     GET  /accounts/{account_id}/transfers       transfer history
 
+Member 5 (failure testing) added one read-only endpoint next to them:
+    GET  /cluster                               which node serves the app now,
+                                                and the state of every node
+
 Run it with:  uvicorn app.main:app --reload
 """
 
@@ -169,6 +173,40 @@ async def _database_down(request, exc: psycopg.OperationalError):
         status_code=503,
         content={"detail": "database is unreachable, try again", "error": exc.__class__.__name__},
     )
+
+
+@app.get("/cluster", tags=["health"])
+async def cluster():
+    """Where the app is connected, and the state of the cluster.
+
+    The failure test reads this once a second. ``serving_node.node_id`` is the
+    node that answered this request: when a machine is stopped, the id changes
+    while the request rate stays the same, which is the whole proof of the
+    failover in one number.
+    """
+    try:
+        serving = await db.serving_node()
+        nodes = await db.cluster_nodes()
+    except Exception as exc:  # noqa: BLE001 - reported as 503 like the rest
+        logger.error("cluster view unavailable: %s", exc)
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "cluster view unavailable", "error": exc.__class__.__name__},
+        )
+
+    live = sum(1 for node in nodes if node.get("is_live"))
+    return {
+        "serving_node": serving,
+        "cluster": {
+            "nodes": nodes,
+            "total_nodes": len(nodes),
+            "live_nodes": live,
+            "quorum": live >= (len(nodes) // 2 + 1),
+        },
+        "dsn_hosts": db.dsn_hosts(),
+        "pool": db.pool_stats(),
+        "retries": db.retry_stats(),
+    }
 
 
 @app.get("/health", tags=["health"])

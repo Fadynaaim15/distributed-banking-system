@@ -213,3 +213,23 @@ curl "http://127.0.0.1:8000/accounts/8dd5997e-d83a-4b4a-b9ab-ea871bbba263/transf
 - 10 requests متوازية بنفس الـ `idempotency_key`: transfer واحد بس، والـ 10 كلهم رجعوا نفس الـ `transfer_id`.
 - Failover: أول host في الـ DSN مش موجود → التطبيق اشتغل على التاني.
 - الداتابيز وقعت والتطبيق شغال → `/health` رجّع `503`، وأول ما رجعت اشتغل تاني من غير restart.
+
+## إضافة Member 5 (failure testing)
+
+الـendpoints الأربعة زي ما هي. اللي اتضاف:
+
+| الحاجة | إيه هي |
+|---|---|
+| `GET /cluster` | بيقول التطبيق دلوقتي متكلم مع أنهي node، وحالة الـ3 nodes، وعداد الـretries (كل retry وسببه) وحالة الـpool. ده اللي بيخلّي الـfailover رقم ظاهر مش إحساس |
+| `connect_timeout` في الـDSN | النود اللي مش بترد بتتساب بعد 5 ثواني بدل ما الطلب يستنى دقيقة ويرجع 503 |
+| `DB_FAILOVER_BUDGET` | الاتصال المقطوع بيتعاد لمدة 20 ثانية (مش عدد محاولات ثابت)، لأن وقت وقوع نود المطلوب إننا نستنى الـpool يلاقي نود تانية |
+| `DB_POOL_CHECK` | لو =1 بيختبر الـconnection قبل ما يسلمها (بيكلّف round trip زيادة لكل request) |
+
+الـDSN في اختبار الفشل لازم يكون التلات نودز مباشرة، مش HAProxy:
+
+```bash
+export DATABASE_URL="postgresql://root@localhost:26258,localhost:26259,localhost:26260/bank?sslmode=disable"
+```
+
+السكريبتات والـrunbook: [`load-testing/README.md`](../load-testing/README.md) و
+[`docs/member5-failure-testing-runbook.md`](../docs/member5-failure-testing-runbook.md).
